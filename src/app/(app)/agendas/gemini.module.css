@@ -1,0 +1,16 @@
+.bloco { margin-top: 16px; }
+.passosWrap { margin-top: 12px; }
+.codigo { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.codigo textarea {
+  width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5;
+  border: 1px solid var(--bdr); border-radius: 8px; padding: 10px; background: #FBF8F3; color: var(--txt2); resize: vertical;
+}
+.codigo small { font-size: 11px; color: var(--txt3); }
+.sub { font-size: 13px; font-weight: 800; color: var(--navy-mid); margin: 18px 0 8px; }
+.lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lista li { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; }
+.lista b { display: block; color: var(--navy-mid); }
+.lista small { display: block; color: var(--txt3); font-size: 11px; margin-top: 1px; }
+.sit { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #EFEAE1; color: var(--txt2); min-width: 72px; text-align: center; }
+.s_lancado { background: #E3F1E7; color: #23683C; }
+.s_erro { background: #FBE4E0; color: #A3321F; }

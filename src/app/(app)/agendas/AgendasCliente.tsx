@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../shared.module.css";
 import a from "./agendas.module.css";
+import ResumosGemini, { type ResumoItem } from "./ResumosGemini";
 
 type Fonte = {
   id: string; nome: string; email: string | null; agenda: string; ativo: boolean; pilar: string;
@@ -22,7 +23,10 @@ async function enviar(url: string, method: string, body?: unknown) {
   return j;
 }
 
-export default function AgendasCliente({ fontes, vercel }: { fontes: Fonte[]; vercel: { nome: string; agenda: string }[] }) {
+export default function AgendasCliente({ fontes, vercel, gemini }: {
+  fontes: Fonte[]; vercel: { nome: string; agenda: string }[];
+  gemini: { ligado: boolean; contagem: Record<string, number>; recentes: ResumoItem[] };
+}) {
   const router = useRouter();
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -71,7 +75,7 @@ export default function AgendasCliente({ fontes, vercel }: { fontes: Fonte[]; ve
       <div className={styles.topbar}>
         <div>
           <div className={styles.pageTitle}>Agendas</div>
-          <div className={styles.pageSub}>Agendas do Google que alimentam os encontros do Meu painel e as datas de Mentoria Estratégica</div>
+          <div className={styles.pageSub}>Agendas do Google que alimentam os encontros do Meu painel, as datas de Onboarding e Mentoria Estratégica e os resumos do Gemini</div>
         </div>
         {(fontes.length > 0 || vercel.length > 0) && (
           <button className={a.btn} onClick={lerAgora} disabled={lendo}>{lendo ? "Lendo…" : "Ler agendas agora"}</button>
@@ -175,6 +179,7 @@ export default function AgendasCliente({ fontes, vercel }: { fontes: Fonte[]; ve
             )}
           </section>
         </div>
+        <ResumosGemini {...gemini} />
       </div>
     </>
   );

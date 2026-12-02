@@ -34,6 +34,7 @@ Quem pede as mudanças é a Gestora de Operações (Eduarda). Ela não é técni
 ## O que existe (resumo)
 - **Pós Venda**: mentoradas, jornada por programa, saúde da base, renovações, congelamento, pipeline Kanban + tarefas, presenças, acompanhamento (varreduras), agendas do Google (iCal), Hubla área de membros (webhook + importação de aulas), Meu painel (`/inicio`).
 - **Devolutivas DISC** (Administração › Devolutivas DISC, `src/lib/devolutiva*.ts`): o painel relê a planilha da mentora de devolutiva comportamental (Natalia, .xlsx no Drive dela aberto por link; só o código do arquivo fica em Configuracao `disc_planilha`) a cada 15 min. Devolutiva com data vira data na jornada (Atlas), DISC se vazio e observação; "não apareceu" vira aviso de falta. Valor/pagamento da planilha nunca entram.
+- **Agendas → jornada e resumos** (`src/lib/agenda-servidor.ts`, `src/lib/gemini-*.ts`): onboarding que já aconteceu vira a data do Onboarding (se vazia); onboarding/encontro individual com anexo "Anotações do Gemini" vira observação (Resumo, Decisões, Próximas etapas; sem transcrição), controlado pela tabela `ResumoEncontro`. Os documentos são privados: quem lê é um Apps Script publicado no Google da dona da agenda (código e chave em Administração › Agendas; endereço em Configuracao `gemini_leitor`).
 - **Avisos** (`/avisos`, modelo `Notificacao`, `src/lib/notificacoes.ts`): item do menu com contador; cada pessoa só vê os próprios avisos.
 - **Comercial**:
   - Funil (`/comercial/funil`): lead fechado vai direto para o Pipeline do Pós Venda.

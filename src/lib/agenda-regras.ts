@@ -9,6 +9,7 @@ export type EventoAgenda = {
   titulo: string;
   emails: string[];
   link: string | null;
+  anotacoes?: string | null; // código do documento "Anotações do Gemini" anexado ao evento
 };
 
 type Bruto = EventoAgenda & {
@@ -51,7 +52,7 @@ function lerBrutos(texto: string): Bruto[] {
         eventos.push({
           uid: a.uid ?? `${a.titulo}-${a.inicio.getTime()}`,
           inicio: a.inicio, fim: a.fim ?? null, titulo: a.titulo, emails: a.emails,
-          link: a.link ?? a.texto.match(LINK)?.[0] ?? null,
+          link: a.link ?? a.texto.match(LINK)?.[0] ?? null, anotacoes: a.anotacoes ?? null,
           rrule: a.rrule ?? null, exdates: a.exdates, recurrenceId: a.recurrenceId ?? null, cancelado: !!a.cancelado,
         });
       }
@@ -74,6 +75,11 @@ function lerBrutos(texto: string): Bruto[] {
     } else if (nome === "STATUS" && valor.toUpperCase() === "CANCELLED") a.cancelado = true;
     else if (nome === "X-GOOGLE-CONFERENCE") a.link = valor.trim();
     else if (nome === "DESCRIPTION" || nome === "LOCATION") a.texto += ` ${valor}`;
+    else if (nome === "ATTACH" && /gemini/i.test(linha)) {
+      // Anexo "… - Anotações do Gemini" que o Google Meet coloca no evento (o nome pode ter ":" do horário).
+      const id = linha.match(/https:\/\/docs\.google\.com\/[^\s"]*?\/d\/([\w-]{20,})/)?.[1];
+      if (id) a.anotacoes = id;
+    }
     else if (nome === "ATTENDEE") {
       if (/PARTSTAT=DECLINED/i.test(prop)) continue;
       const e = valor.replace(/^mailto:/i, "").trim().toLowerCase();
@@ -169,7 +175,7 @@ export function lerIcal(texto: string, de = new Date(0), ate = new Date(Date.now
   }
   return saida.sort((x, y) => x.inicio.getTime() - y.inicio.getTime());
 }
-const pick = (b: Bruto): EventoAgenda => ({ uid: b.uid, inicio: b.inicio, fim: b.fim, titulo: b.titulo, emails: b.emails, link: b.link });
+const pick = (b: Bruto): EventoAgenda => ({ uid: b.uid, inicio: b.inicio, fim: b.fim, titulo: b.titulo, emails: b.emails, link: b.link, anotacoes: b.anotacoes ?? null });
 
 // ---------- Tipo do encontro ----------
 

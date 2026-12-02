@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { exigirUsuario } from "@/lib/auth";
 import { pode } from "@/lib/permissoes";
 import AgendasCliente from "./AgendasCliente";
+import { leitorGemini } from "@/lib/gemini-servidor";
 import styles from "../shared.module.css";
 
 // De qual agenda é o link, sem mostrar o endereço secreto inteiro.
@@ -20,9 +21,12 @@ export default async function AgendasPage() {
       </div>
     );
   }
-  const [fontes, porAgenda] = await Promise.all([
+  const [fontes, porAgenda, leitor, contagem, recentes] = await Promise.all([
     prisma.agendaFonte.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.eventoAgenda.groupBy({ by: ["agenda", "tipo"], _count: { _all: true }, where: { inicio: { gte: new Date() } } }),
+    leitorGemini(),
+    prisma.resumoEncontro.groupBy({ by: ["situacao"], _count: { _all: true } }),
+    prisma.resumoEncontro.findMany({ orderBy: [{ data: "desc" }], take: 10, include: { mentorada: { select: { nome: true } } } }),
   ]);
   const vercel = (process.env.AGENDAS_ICS ?? "").split(/\n|;;/).map(l => l.split("|").map(x => x.trim()))
     .filter(p => p.length >= 3 && /^https:\/\//.test(p[2]) && !fontes.some(f => f.url === p[2]))
@@ -36,6 +40,13 @@ export default async function AgendasPage() {
         proximos: Object.fromEntries(porAgenda.filter(x => x.agenda === f.nome).map(x => [x.tipo, x._count._all])),
       }))}
       vercel={vercel}
+      gemini={{
+        ligado: !!leitor,
+        contagem: Object.fromEntries(contagem.map(c => [c.situacao, c._count._all])),
+        recentes: recentes.map(r => ({
+          id: r.id, mentorada: r.mentorada.nome, titulo: r.titulo, data: r.data.toISOString(), tipo: r.tipo, situacao: r.situacao, detalhe: r.detalhe,
+        })),
+      }}
     />
   );
 }

@@ -6,6 +6,7 @@ import { recalcularSaude } from "@/lib/saude-servidor";
 import { etapaFields } from "@/lib/jornada";
 import { hojeISO } from "@/lib/dias-uteis";
 import { aoMarcarMentoriaEstrategica } from "@/lib/pipeline-servidor";
+import { leitorGemini, resumoDoDocumento, type Leitor } from "@/lib/gemini-servidor";
 import { acharMentorada, ehMentoriaEstrategica, lerIcal, mentoradaDoEncontro, tipoFinal, type EventoAgenda, type Manuais } from "@/lib/agenda-regras";
 
 // Agendas do Google lidas pela plataforma:
@@ -15,6 +16,8 @@ import { acharMentorada, ehMentoriaEstrategica, lerIcal, mentoradaDoEncontro, ti
 // 1. Os encontros de 3 semanas atrás até 8 semanas à frente são guardados (EventoAgenda) para o painel.
 // 2. Cada Mentoria Estratégica que já aconteceu vira a data da "Mentoria Individual" na Jornada
 //    (só quando ainda estava vazia) e move o card no Pipeline.
+// 3. Cada onboarding que já aconteceu vira a data do Onboarding na Jornada (só quando vazia), e
+//    onboardings e encontros individuais com "Anotações do Gemini" anexadas viram uma observação com o resumo.
 
 type Fonte = { id: string | null; nome: string; email: string; url: string; pilar: string };
 export type ResultadoAgenda = {
@@ -24,11 +27,13 @@ export type ResultadoAgenda = {
   aplicados: { mentorada: string; data: string; etapa: string }[];
   naoEncontrados: { titulo: string; data: string; motivo: string }[];
   erros: string[];
+  resumos?: number;
 };
 
 const DIA = 86_400_000;
 const INTERVALO = 2 * 60 * 60_000; // no máximo a cada 2 horas (guardado no banco, vale para todos os servidores)
 const JANELA_MENTORIA = 120; // dias para trás que marcam a Jornada
+const RESUMOS_POR_LEITURA = 12; // documentos do Gemini lidos a cada leitura da agenda (o resto fica para a próxima)
 const GUARDAR_ANTES = 21;
 const GUARDAR_DEPOIS = 56;
 let ultimaVez = 0;
@@ -104,6 +109,7 @@ export async function sincronizarAgendas({ forcar = false } = {}): Promise<Resul
     select: { id: true, nome: true, email: true, status: true, tipo: true, pipelineFaseId: true },
   });
   const manuais = await carregarManuais();
+  const leitor = await leitorGemini();
 
   for (const fonte of fontes) {
     let eventos: EventoAgenda[];
@@ -155,8 +161,98 @@ export async function sincronizarAgendas({ forcar = false } = {}): Promise<Resul
         r.erros.push(`${m.nome}: ${(e as Error).message}`);
       }
     }
+
+    // 3. Onboardings (data na Jornada) e resumos do Gemini (observação).
+    await onboardingsEResumos(eventos, fonte, dona, lista, manuais, leitor, r);
   }
   return r;
+}
+
+type DaLista = { id: string; nome: string; email: string | null; status: string; tipo: string; pipelineFaseId: string | null };
+
+async function onboardingsEResumos(
+  eventos: EventoAgenda[], fonte: Fonte, dona: { nome: string; email: string }, lista: DaLista[], manuais: Manuais,
+  leitor: Leitor | null, r: ResultadoAgenda,
+) {
+  const agora = Date.now();
+  for (const ev of eventos) {
+    const t = ev.inicio.getTime();
+    if (t >= agora || t < agora - JANELA_MENTORIA * DIA) continue;
+    const convidados = ev.emails.filter(e => e !== dona.email.toLowerCase()).length;
+    const tipo = tipoFinal(ev, convidados, manuais, fonte.pilar);
+    if (tipo !== "onboarding" && tipo !== "individual") continue;
+    const m = mentoradaDoEncontro(ev, dona, lista, tipo);
+    if (!m) continue;
+    const data = diaBrasil(ev.inicio);
+
+    if (tipo === "onboarding") {
+      try {
+        if (await aplicarOnboarding(m, data, fonte.nome)) r.aplicados.push({ mentorada: m.nome, data, etapa: "Onboarding" });
+      } catch (e) {
+        r.erros.push(`${m.nome}: ${(e as Error).message}`);
+      }
+    }
+
+    // Resumo: só depois que a reunião terminou (o Gemini leva alguns minutos para anexar as anotações).
+    if (!leitor || !ev.anotacoes || (r.resumos ?? 0) >= RESUMOS_POR_LEITURA) continue;
+    if ((ev.fim?.getTime() ?? t + 60 * 60_000) > agora - 20 * 60_000) continue;
+    const id = idDoEncontro(fonte.nome, ev.uid);
+    if (!(await reservarResumo(id, { mentoradaId: m.id, agenda: fonte.nome, titulo: ev.titulo.slice(0, 300), data: new Date(data), tipo, documento: ev.anotacoes }))) continue;
+    r.resumos = (r.resumos ?? 0) + 1;
+    const { resumo, erro } = await resumoDoDocumento(leitor, ev.anotacoes);
+    if (!resumo) {
+      await prisma.resumoEncontro.update({ where: { id }, data: { situacao: erro ? "erro" : "sem_resumo", detalhe: erro ?? "documento sem a parte Resumo" } });
+      continue;
+    }
+    const oque = tipo === "onboarding" ? "Onboarding" : "Encontro individual";
+    await prisma.observacao.create({
+      data: {
+        mentoradaId: m.id, data: new Date(data), autor: `Anotações do Gemini (agenda de ${fonte.nome})`,
+        texto: `${oque} em ${data.split("-").reverse().join("/")} · ${ev.titulo}\n\n${resumo}`,
+      },
+    });
+    await prisma.resumoEncontro.update({ where: { id }, data: { situacao: "lancado", detalhe: null } });
+    await registrarAtividade({ id: null, nome: `Agenda (${fonte.nome})` }, {
+      acao: "criou", entidade: "observacao", mentoradaId: m.id,
+      resumo: `Resumo do ${oque.toLowerCase()} de ${m.nome} (${data.split("-").reverse().join("/")}) lançado nas observações, das Anotações do Gemini`,
+    });
+  }
+}
+
+// Marca o encontro como "em leitura" para não lançar o mesmo resumo duas vezes (até 5 tentativas quando dá erro).
+async function reservarResumo(id: string, dados: { mentoradaId: string; agenda: string; titulo: string; data: Date; tipo: string; documento: string }) {
+  const ja = await prisma.resumoEncontro.findUnique({ where: { id } });
+  if (!ja) {
+    try {
+      await prisma.resumoEncontro.create({ data: { id, ...dados, situacao: "lendo", tentativas: 1 } });
+      return true;
+    } catch { return false; } // outra leitura criou ao mesmo tempo
+  }
+  if (ja.situacao !== "erro" || ja.tentativas >= 5) return false;
+  const r = await prisma.resumoEncontro.updateMany({
+    where: { id, situacao: "erro", tentativas: ja.tentativas },
+    data: { ...dados, situacao: "lendo", tentativas: { increment: 1 } },
+  });
+  return r.count === 1;
+}
+
+// Data do Onboarding na Jornada (se ainda não tinha).
+async function aplicarOnboarding(m: DaLista, data: string, agenda: string): Promise<boolean> {
+  const programa = m.tipo ?? "";
+  if (!etapaFields(programa).some(f => f.key === "onboarding")) return false;
+  const ja = await prisma.etapa.findFirst({ where: { mentoradaId: m.id, nome: "onboarding", programa: { in: [programa, ""] }, data: { not: null } } });
+  if (ja) return false;
+  await prisma.etapa.upsert({
+    where: { mentoradaId_programa_nome: { mentoradaId: m.id, programa, nome: "onboarding" } },
+    update: { data: new Date(data) },
+    create: { mentoradaId: m.id, programa, nome: "onboarding", data: new Date(data) },
+  });
+  await registrarAtividade({ id: null, nome: `Agenda (${agenda})` }, {
+    acao: "editou", entidade: "etapa", mentoradaId: m.id,
+    resumo: `Marcou Onboarding em ${data.split("-").reverse().join("/")} para ${m.nome} (onboarding na agenda de ${agenda})`,
+  });
+  await recalcularSaude([m.id]);
+  return true;
 }
 
 export async function carregarManuais(): Promise<Manuais> {
