@@ -163,6 +163,7 @@ export default async function InicioPage() {
       podeEditar={podeOperar(usuario) && !usuario.trocarSenha}
       podePresenca={pode(usuario, "presencas") && !usuario.trocarSenha}
       equipe={gestora ? equipe : equipe.filter(e => e.nome === eu)}
+      pessoas={equipe.map(e => e.nome)}
       fases={fases}
       todasMentoradas={mentoradas.map(m => ({ id: m.id, nome: m.nome }))}
       mentoradas={base.map(m => ({

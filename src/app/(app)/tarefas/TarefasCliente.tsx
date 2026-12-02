@@ -270,17 +270,15 @@ export default function TarefasCliente({
             <datalist id="tarefas-mentoradas">
               {mentoradas.map(m => <option key={m.id} value={m.nome} />)}
             </datalist>
-            <input
+            <select
               className={t.novaMentorada}
-              list="tarefas-equipe"
               value={novoResp}
               onChange={e => setNovoResp(e.target.value)}
-              placeholder="Responsável"
               aria-label="Responsável"
-            />
-            <datalist id="tarefas-equipe">
-              {equipe.map(n => <option key={n} value={n} />)}
-            </datalist>
+            >
+              <option value="">Responsável…</option>
+              {(novoResp && !equipe.includes(novoResp) ? [novoResp, ...equipe] : equipe).map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
             <input type="date" value={novoPrazo} onChange={e => setNovoPrazo(e.target.value)} aria-label="Prazo" />
             <button type="submit" className={t.btnPrim} disabled={!novoTitulo.trim() || !novoPrazo || criando}>
               {criando ? "Criando…" : "Criar tarefa"}

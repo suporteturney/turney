@@ -120,12 +120,12 @@ function motivosDe(m: M, hoje: string, tarefas: T[], comAulas = false): Motivo[]
 }
 
 export default function InicioCliente({
-  eu, nome, saudacao, hoje, segunda, agora: agoraIni, agendaLigada, carteiraPropria, gestora, podeEditar, podePresenca, equipe, fases,
+  eu, nome, saudacao, hoje, segunda, agora: agoraIni, agendaLigada, carteiraPropria, gestora, podeEditar, podePresenca, equipe, pessoas, fases,
   todasMentoradas, mentoradas, encerrando, encontros: encontrosIni, tarefas: tarefasIni, hubla, extra,
 }: {
   eu: string; nome: string; saudacao: string; hoje: string; segunda: string; agora: number; agendaLigada: boolean;
   carteiraPropria: boolean; gestora: boolean; podeEditar: boolean; podePresenca: boolean;
-  equipe: Pessoa[]; fases: { id: string; nome: string }[]; todasMentoradas: { id: string; nome: string }[];
+  equipe: Pessoa[]; pessoas: string[]; fases: { id: string; nome: string }[]; todasMentoradas: { id: string; nome: string }[];
   mentoradas: M[]; encerrando: Enc[]; encontros: Ev[]; tarefas: T[];
   hubla: { ligada: boolean; consumoImportado: boolean; soltos: number; eventos: EvHubla[] };
   extra?: React.ReactNode;
@@ -814,7 +814,7 @@ export default function InicioCliente({
           key={janela.modo === "editar" ? janela.t.id : "nova"}
           janela={janela}
           eu={eu}
-          equipe={equipe}
+          pessoas={pessoas}
           mentoradas={todasMentoradas}
           podeEditar={podeEditar}
           onFechar={() => setJanela(null)}
@@ -861,9 +861,9 @@ export default function InicioCliente({
 
 // Criar ou editar uma tarefa.
 function JanelaTarefa({
-  janela, eu, equipe, mentoradas, podeEditar, onFechar, onPronto, onRemovida, onConcluir,
+  janela, eu, pessoas, mentoradas, podeEditar, onFechar, onPronto, onRemovida, onConcluir,
 }: {
-  janela: Janela; eu: string; equipe: Pessoa[]; mentoradas: { id: string; nome: string }[]; podeEditar: boolean;
+  janela: Janela; eu: string; pessoas: string[]; mentoradas: { id: string; nome: string }[]; podeEditar: boolean;
   onFechar: () => void; onPronto: (txt: string, patch?: Partial<T>) => void; onRemovida: (id: string) => void; onConcluir: (t: T) => void;
 }) {
   const editando = janela.modo === "editar" ? janela.t : null;
@@ -935,8 +935,10 @@ function JanelaTarefa({
         <div className={s.campos2}>
           <label className={s.campo}>
             Responsável
-            <input list="janela-equipe" value={resp} onChange={e => setResp(e.target.value)} disabled={!podeEditar} placeholder="Nome de quem vai fazer" />
-            <datalist id="janela-equipe">{equipe.map(p => <option key={p.nome} value={p.nome} />)}</datalist>
+            <select value={resp} onChange={e => setResp(e.target.value)} disabled={!podeEditar}>
+              <option value="">Sem responsável</option>
+              {(resp && !pessoas.includes(resp) ? [resp, ...pessoas] : pessoas).map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
           </label>
           <label className={s.campo}>
             Prazo

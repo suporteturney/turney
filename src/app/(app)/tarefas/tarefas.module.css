@@ -10,7 +10,7 @@
   border: 1px solid var(--bdr);
   border-radius: 10px;
 }
-.nova input {
+.nova input, .nova select {
   font: inherit;
   font-size: 13px;
   color: var(--txt);
@@ -20,7 +20,7 @@
   background: var(--surface);
   outline: none;
 }
-.nova input:focus { border-color: var(--champagne); }
+.nova input:focus, .nova select:focus { border-color: var(--champagne); }
 .novaTitulo { flex: 2 1 260px; }
 .novaMentorada { flex: 1 1 200px; }
 

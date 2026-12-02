@@ -404,9 +404,9 @@
 .fechar { background: none; border: none; font-size: 22px; line-height: 1; color: var(--txt3); cursor: pointer; padding: 2px 6px; }
 .campo { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--txt2); }
 .campo small { font-weight: 500; color: var(--txt3); }
-.campo input { font: inherit; font-size: 13px; color: var(--txt); border: 1px solid var(--bdr); border-radius: 8px; padding: 8px 10px; background: var(--surface); outline: none; }
-.campo input:focus { border-color: var(--champagne); box-shadow: 0 0 0 3px var(--champ-dim); }
-.campo input:disabled { background: #F3EEE4; color: var(--txt3); }
+.campo input, .campo select { font: inherit; font-size: 13px; color: var(--txt); border: 1px solid var(--bdr); border-radius: 8px; padding: 8px 10px; background: var(--surface); outline: none; }
+.campo input:focus, .campo select:focus { border-color: var(--champagne); box-shadow: 0 0 0 3px var(--champ-dim); }
+.campo input:disabled, .campo select:disabled { background: #F3EEE4; color: var(--txt3); }
 .campos2 { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
 .modalAcoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .espaco { flex: 1; }
