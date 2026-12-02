@@ -131,17 +131,34 @@ export function pontosDaMentorada(texto: string, mentorada?: string): { pontos: 
   return { pontos, proximos };
 }
 
-// Texto da observação: o que a mentorada trouxe, por assunto, e os próximos passos.
+// Tira o nome da mentorada das frases (todo mundo já sabe de quem é a observação):
+// "Fulana Silva relatou que…" → "Relatou que…"; "Atualmente, Fulana Silva trabalha…" → "Atualmente, trabalha…".
+// O nome sozinho no meio da frase (ex.: "com a mentora Amanda") só sai quando vem com o sobrenome.
+export function semNome(frase: string, mentorada?: string): string {
+  if (!mentorada?.trim()) return frase;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const partes = mentorada.trim().split(/\s+/);
+  const resto = partes.slice(1).map(esc).concat(["de", "da", "do", "dos", "das", "e"]);
+  const nome = `${esc(partes[0])}(?:\\s+(?:${resto.join("|")}))*`;
+  const comSobrenome = `${esc(partes[0])}(?:\\s+(?:${resto.join("|")}))+`;
+  let f = frase
+    .replace(new RegExp(`^${nome}\\s+`, "iu"), "")
+    .replace(new RegExp(`([,;:]\\s+)${nome}\\s+(?=\\p{Ll})`, "giu"), "$1")
+    .replace(new RegExp(`\\b(de|da|do)\\s+${comSobrenome}\\b`, "giu"), "dela")
+    .replace(new RegExp(`\\b${comSobrenome}\\b`, "giu"), "ela");
+  f = f.replace(/\s{2,}/g, " ").trim();
+  return f ? f[0].toUpperCase() + f.slice(1) : f;
+}
+
+// Texto da observação: o que a mentorada trouxe, por assunto (sem o nome dela e sem próximos passos).
 export function observacaoDoEncontro(texto: string, mentorada?: string): string | null {
-  const { pontos, proximos } = pontosDaMentorada(texto, mentorada);
+  const { pontos } = pontosDaMentorada(texto, mentorada);
   if (!pontos.length) {
     // Sem tópicos da mentorada: fica só o começo do Resumo.
     const r = resumoDasAnotacoes(texto, 600);
-    return r ? r.replace(/^RESUMO\n?/, "").trim() : null;
+    return r ? semNome(r.replace(/^RESUMO\n?/, "").trim(), mentorada) : null;
   }
-  const blocos = pontos.map(p => `${p.rotulo}: ${p.frases.join(" ")}`);
-  if (proximos.length) blocos.push(`Próximos passos:\n${proximos.map(x => `• ${x}`).join("\n")}`);
-  return blocos.join("\n\n");
+  return pontos.map(p => `${p.rotulo}: ${p.frases.map(f => semNome(f, mentorada)).join(" ")}`).join("\n\n");
 }
 
 // Código do "leitor" que fica no Google da dona da agenda (Apps Script publicado como App da Web).

@@ -57,7 +57,7 @@ export default function ResumosGemini({ ligado, contagem, recentes }: {
         Onboardings e encontros individuais da agenda que já aconteceram entram sozinhos no cadastro da mentorada:
         a <b>data do Onboarding</b> na Jornada (quando estava vazia) e, se o Google Meet anexou as <b>Anotações do Gemini</b>,
         uma <b>observação</b> só com o que a mentorada trouxe (área e objetivo, modelo de trabalho, onde mora e países,
-        salário, idiomas, candidaturas, rotina e pontos de atenção) e os próximos passos dela. As explicações da equipe e a transcrição não entram.
+        salário, idiomas, candidaturas, rotina e pontos de atenção), sem repetir o nome dela. Explicações da equipe, próximos passos e a transcrição não entram.
       </p>
 
       <div className={a.item}>

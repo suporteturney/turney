@@ -625,6 +625,7 @@ model ResumoEncontro {
   detalhe      String?
   tentativas   Int       @default(0)
   observacaoId String? // observação criada no cadastro (para poder refazer no formato novo)
+  versao       Int       @default(1) // formato da observação (FORMATO_RESUMO em agenda-servidor.ts)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 

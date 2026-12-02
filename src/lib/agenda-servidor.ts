@@ -35,6 +35,9 @@ const INTERVALO = 2 * 60 * 60_000; // no máximo a cada 2 horas (guardado no ban
 const JANELA_MENTORIA = 120; // dias para trás que marcam a Jornada
 const RESUMOS_POR_LEITURA = 12; // documentos do Gemini lidos a cada leitura automática da agenda (o resto fica para a próxima)
 const RESUMOS_LEITURA_MANUAL = 40; // no botão "Ler agendas agora"
+// Formato da observação. Quando muda, as observações já lançadas são refeitas sozinhas na leitura seguinte.
+// 2 = só o que a mentorada trouxe, sem o nome dela e sem próximos passos (02/12/2026).
+const FORMATO_RESUMO = 2;
 const GUARDAR_ANTES = 21;
 const GUARDAR_DEPOIS = 56;
 let ultimaVez = 0;
@@ -239,7 +242,7 @@ async function lancarResumo(
       texto: `${oque} em ${dia}: o que ela trouxe\n\n${resumo}`,
     },
   });
-  await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "lancado", detalhe: null, observacaoId: obs.id } });
+  await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "lancado", detalhe: null, observacaoId: obs.id, versao: FORMATO_RESUMO } });
   await registrarAtividade({ id: null, nome: `Agenda (${agenda})` }, {
     acao: "criou", entidade: "observacao", mentoradaId: c.m.id,
     resumo: `Resumo do ${oque.toLowerCase()} de ${c.m.nome} (${dia}) lançado nas observações, das Anotações do Gemini`,
@@ -256,6 +259,14 @@ async function reservarResumo(id: string, dados: { mentoradaId: string; agenda: 
     } catch { return false; } // outra leitura criou ao mesmo tempo
   }
   const travada = ja.situacao === "lendo" && Date.now() - ja.updatedAt.getTime() > 10 * 60_000;
+  const refazer = ja.situacao === "lancado" && ja.versao < FORMATO_RESUMO;
+  if (refazer) {
+    const r = await prisma.resumoEncontro.updateMany({ where: { id, situacao: "lancado", versao: ja.versao }, data: { ...dados, situacao: "lendo", tentativas: 1 } });
+    if (r.count !== 1) return false;
+    // Tira a observação do formato antigo (só a que o próprio painel criou).
+    if (ja.observacaoId) await prisma.observacao.deleteMany({ where: { id: ja.observacaoId, autor: { startsWith: "Anotações do Gemini" } } });
+    return true;
+  }
   if ((ja.situacao !== "erro" && !travada) || ja.tentativas >= 5) return false;
   const r = await prisma.resumoEncontro.updateMany({
     where: { id, situacao: ja.situacao, tentativas: ja.tentativas },
