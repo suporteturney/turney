@@ -197,6 +197,11 @@ export default function Sidebar({ usuario, tarefasVencendo = 0, avisos = 0, foto
   const [aberto, setAberto] = useState<Pilar | null>(doPilar ?? (pilares.length === 1 ? pilares[0].k : null));
   const [anterior, setAnterior] = useState(doPilar);
   if (anterior !== doPilar) { setAnterior(doPilar); if (doPilar) setAberto(doPilar); }
+  // Administração fica recolhida; abre sozinha quando a página atual é dela.
+  const naAdmin = MENU_ADMIN.itens.some(casa);
+  const [adminAberto, setAdminAberto] = useState(naAdmin);
+  const [adminAntes, setAdminAntes] = useState(naAdmin);
+  if (adminAntes !== naAdmin) { setAdminAntes(naAdmin); if (naAdmin) setAdminAberto(true); }
 
   async function sair() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -251,8 +256,15 @@ export default function Sidebar({ usuario, tarefasVencendo = 0, avisos = 0, foto
         })}
         {pode(usuario, "equipe") && (
           <div>
-            <div className={styles.navHead}>{MENU_ADMIN.grupo}</div>
-            {MENU_ADMIN.itens.map(item => linkItem(item))}
+            <button
+              className={`${styles.navHead} ${styles.grupoBtn} ${adminAberto ? styles.pilarOn : ""}`}
+              onClick={() => setAdminAberto(v => !v)} aria-expanded={adminAberto} aria-controls="menu-admin"
+              title={adminAberto ? "Recolher" : "Mostrar as opções de administração"}
+            >
+              {MENU_ADMIN.grupo}
+              <svg className={styles.seta} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><polyline points="9 6 15 12 9 18" /></svg>
+            </button>
+            {adminAberto && <div id="menu-admin">{MENU_ADMIN.itens.map(item => linkItem(item))}</div>}
           </div>
         )}
       </nav>

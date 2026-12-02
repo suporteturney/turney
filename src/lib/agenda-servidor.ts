@@ -33,7 +33,8 @@ export type ResultadoAgenda = {
 const DIA = 86_400_000;
 const INTERVALO = 2 * 60 * 60_000; // no máximo a cada 2 horas (guardado no banco, vale para todos os servidores)
 const JANELA_MENTORIA = 120; // dias para trás que marcam a Jornada
-const RESUMOS_POR_LEITURA = 12; // documentos do Gemini lidos a cada leitura da agenda (o resto fica para a próxima)
+const RESUMOS_POR_LEITURA = 12; // documentos do Gemini lidos a cada leitura automática da agenda (o resto fica para a próxima)
+const RESUMOS_LEITURA_MANUAL = 40; // no botão "Ler agendas agora"
 const GUARDAR_ANTES = 21;
 const GUARDAR_DEPOIS = 56;
 let ultimaVez = 0;
@@ -163,7 +164,7 @@ export async function sincronizarAgendas({ forcar = false } = {}): Promise<Resul
     }
 
     // 3. Onboardings (data na Jornada) e resumos do Gemini (observação).
-    await onboardingsEResumos(eventos, fonte, dona, lista, manuais, leitor, r);
+    await onboardingsEResumos(eventos, fonte, dona, lista, manuais, leitor, r, forcar);
   }
   return r;
 }
@@ -172,9 +173,11 @@ type DaLista = { id: string; nome: string; email: string | null; status: string;
 
 async function onboardingsEResumos(
   eventos: EventoAgenda[], fonte: Fonte, dona: { nome: string; email: string }, lista: DaLista[], manuais: Manuais,
-  leitor: Leitor | null, r: ResultadoAgenda,
+  leitor: Leitor | null, r: ResultadoAgenda, forcar: boolean,
 ) {
   const agora = Date.now();
+  type Candidato = { ev: EventoAgenda; m: DaLista; data: string; tipo: "onboarding" | "individual"; documento: string };
+  const candidatos: Candidato[] = [];
   for (const ev of eventos) {
     const t = ev.inicio.getTime();
     if (t >= agora || t < agora - JANELA_MENTORIA * DIA) continue;
@@ -192,31 +195,55 @@ async function onboardingsEResumos(
         r.erros.push(`${m.nome}: ${(e as Error).message}`);
       }
     }
-
     // Resumo: só depois que a reunião terminou (o Gemini leva alguns minutos para anexar as anotações).
-    if (!leitor || !ev.anotacoes || (r.resumos ?? 0) >= RESUMOS_POR_LEITURA) continue;
-    if ((ev.fim?.getTime() ?? t + 60 * 60_000) > agora - 20 * 60_000) continue;
-    const id = idDoEncontro(fonte.nome, ev.uid);
-    if (!(await reservarResumo(id, { mentoradaId: m.id, agenda: fonte.nome, titulo: ev.titulo.slice(0, 300), data: new Date(data), tipo, documento: ev.anotacoes }))) continue;
-    r.resumos = (r.resumos ?? 0) + 1;
-    const { resumo, erro } = await resumoDoDocumento(leitor, ev.anotacoes);
-    if (!resumo) {
-      await prisma.resumoEncontro.update({ where: { id }, data: { situacao: erro ? "erro" : "sem_resumo", detalhe: erro ?? "documento sem a parte Resumo" } });
-      continue;
+    if (leitor && ev.anotacoes && (ev.fim?.getTime() ?? t + 60 * 60_000) <= agora - 10 * 60_000) {
+      candidatos.push({ ev, m, data, tipo, documento: ev.anotacoes });
     }
-    const oque = tipo === "onboarding" ? "Onboarding" : "Encontro individual";
-    await prisma.observacao.create({
-      data: {
-        mentoradaId: m.id, data: new Date(data), autor: `Anotações do Gemini (agenda de ${fonte.nome})`,
-        texto: `${oque} em ${data.split("-").reverse().join("/")} · ${ev.titulo}\n\n${resumo}`,
-      },
-    });
-    await prisma.resumoEncontro.update({ where: { id }, data: { situacao: "lancado", detalhe: null } });
-    await registrarAtividade({ id: null, nome: `Agenda (${fonte.nome})` }, {
-      acao: "criou", entidade: "observacao", mentoradaId: m.id,
-      resumo: `Resumo do ${oque.toLowerCase()} de ${m.nome} (${data.split("-").reverse().join("/")}) lançado nas observações, das Anotações do Gemini`,
-    });
   }
+  if (!leitor || !candidatos.length) return;
+
+  // Os mais recentes primeiro. "Ler agendas agora" lê tudo o que falta; a leitura automática lê um pouco por vez.
+  candidatos.sort((a, b) => b.ev.inicio.getTime() - a.ev.inicio.getTime());
+  const limite = forcar ? RESUMOS_LEITURA_MANUAL : RESUMOS_POR_LEITURA;
+  const fila: (Candidato & { id: string })[] = [];
+  for (const c of candidatos) {
+    if (fila.length >= limite - (r.resumos ?? 0)) break;
+    const id = idDoEncontro(fonte.nome, c.ev.uid);
+    if (await reservarResumo(id, { mentoradaId: c.m.id, agenda: fonte.nome, titulo: c.ev.titulo.slice(0, 300), data: new Date(c.data), tipo: c.tipo, documento: c.documento })) {
+      fila.push({ ...c, id });
+    }
+  }
+  r.resumos = (r.resumos ?? 0) + fila.length;
+
+  // Lê de 5 em 5 ao mesmo tempo (cada documento leva alguns segundos no Google).
+  for (let i = 0; i < fila.length; i += 5) {
+    await Promise.all(fila.slice(i, i + 5).map(c => lancarResumo(c, leitor, fonte.nome).catch(async e => {
+      await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "erro", detalhe: (e as Error).message.slice(0, 200) } }).catch(() => {});
+    })));
+  }
+}
+
+async function lancarResumo(
+  c: { id: string; m: DaLista; data: string; tipo: string; documento: string; ev: EventoAgenda }, leitor: Leitor, agenda: string,
+) {
+  const { resumo, erro } = await resumoDoDocumento(leitor, c.documento);
+  if (!resumo) {
+    await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: erro ? "erro" : "sem_resumo", detalhe: erro ?? "documento sem a parte Resumo" } });
+    return;
+  }
+  const oque = c.tipo === "onboarding" ? "Onboarding" : "Encontro individual";
+  const dia = c.data.split("-").reverse().join("/");
+  await prisma.observacao.create({
+    data: {
+      mentoradaId: c.m.id, data: new Date(c.data), autor: `Anotações do Gemini (agenda de ${agenda})`,
+      texto: `${oque} em ${dia} · ${c.ev.titulo}\n\n${resumo}`,
+    },
+  });
+  await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "lancado", detalhe: null } });
+  await registrarAtividade({ id: null, nome: `Agenda (${agenda})` }, {
+    acao: "criou", entidade: "observacao", mentoradaId: c.m.id,
+    resumo: `Resumo do ${oque.toLowerCase()} de ${c.m.nome} (${dia}) lançado nas observações, das Anotações do Gemini`,
+  });
 }
 
 // Marca o encontro como "em leitura" para não lançar o mesmo resumo duas vezes (até 5 tentativas quando dá erro).
@@ -228,9 +255,10 @@ async function reservarResumo(id: string, dados: { mentoradaId: string; agenda: 
       return true;
     } catch { return false; } // outra leitura criou ao mesmo tempo
   }
-  if (ja.situacao !== "erro" || ja.tentativas >= 5) return false;
+  const travada = ja.situacao === "lendo" && Date.now() - ja.updatedAt.getTime() > 10 * 60_000;
+  if ((ja.situacao !== "erro" && !travada) || ja.tentativas >= 5) return false;
   const r = await prisma.resumoEncontro.updateMany({
-    where: { id, situacao: "erro", tentativas: ja.tentativas },
+    where: { id, situacao: ja.situacao, tentativas: ja.tentativas },
     data: { ...dados, situacao: "lendo", tentativas: { increment: 1 } },
   });
   return r.count === 1;

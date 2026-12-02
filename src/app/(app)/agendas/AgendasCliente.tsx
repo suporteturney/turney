@@ -53,7 +53,11 @@ export default function AgendasCliente({ fontes, vercel, gemini }: {
     setLendo(true); setMsg(null);
     try {
       const r = await enviar("/api/agenda/sincronizar", "POST");
-      setMsg({ txt: `Agendas lidas: ${r.encontros} encontros atualizados.${r.erros.length ? ` Atenção: ${r.erros.join(" · ")}` : ""}`, erro: r.erros.length > 0 });
+      const extras = [
+        r.resumos ? `${r.resumos} ${r.resumos === 1 ? "resumo do Gemini lido" : "resumos do Gemini lidos"}` : "",
+        r.aplicados?.length ? `${r.aplicados.length} ${r.aplicados.length === 1 ? "data marcada" : "datas marcadas"} na jornada` : "",
+      ].filter(Boolean).join("; ");
+      setMsg({ txt: `Agendas lidas: ${r.encontros} encontros atualizados${extras ? `; ${extras}` : ""}.${r.erros.length ? ` Atenção: ${r.erros.join(" · ")}` : ""}`, erro: r.erros.length > 0 });
       router.refresh();
     } catch (err) { setMsg({ txt: (err as Error).message, erro: true }); }
     setLendo(false);
