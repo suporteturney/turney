@@ -613,19 +613,20 @@ model DevolutivaDisc {
 // Onboardings e encontros individuais da agenda cujo resumo ("Anotações do Gemini") já foi lido para o cadastro.
 // O código é o mesmo do encontro na agenda (agenda + UID do Google), então cada encontro é lido uma vez só.
 model ResumoEncontro {
-  id          String    @id
-  mentoradaId String
-  mentorada   Mentorada @relation(fields: [mentoradaId], references: [id], onDelete: Cascade)
-  agenda      String
-  titulo      String
-  data        DateTime
-  tipo        String // onboarding | individual
-  documento   String // código do documento "Anotações do Gemini"
-  situacao    String // lancado | sem_resumo | erro
-  detalhe     String?
-  tentativas  Int       @default(0)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id
+  mentoradaId  String
+  mentorada    Mentorada @relation(fields: [mentoradaId], references: [id], onDelete: Cascade)
+  agenda       String
+  titulo       String
+  data         DateTime
+  tipo         String // onboarding | individual
+  documento    String // código do documento "Anotações do Gemini"
+  situacao     String // lancado | sem_resumo | erro
+  detalhe      String?
+  tentativas   Int       @default(0)
+  observacaoId String? // observação criada no cadastro (para poder refazer no formato novo)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([mentoradaId])
   @@index([situacao])

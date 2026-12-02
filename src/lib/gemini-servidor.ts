@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { resumoDasAnotacoes } from "@/lib/gemini-resumo";
+import { observacaoDoEncontro } from "@/lib/gemini-resumo";
 
 // Leitor das "Anotações do Gemini": um Apps Script publicado no Google da dona da agenda.
 // O painel guarda o endereço dele e uma chave; o código do leitor (com a chave) é mostrado em Administração › Agendas.
@@ -61,13 +61,13 @@ const ERROS: Record<string, string> = {
   nao_abriu: "o Google não deixou abrir o documento (sem acesso?)",
 };
 
-// Texto do resumo de um documento do Gemini (ou o motivo de não ter conseguido).
-export async function resumoDoDocumento(leitor: Leitor, documento: string): Promise<{ resumo: string | null; erro?: string }> {
+// O que a mentorada trouxe no encontro, tirado do documento do Gemini (ou o motivo de não ter conseguido).
+export async function resumoDoDocumento(leitor: Leitor, documento: string, mentorada: string): Promise<{ resumo: string | null; erro?: string }> {
   try {
     const j = await chamar(leitor, { id: documento });
     if (typeof j.erro === "string") return { resumo: null, erro: ERROS[j.erro] ?? j.erro };
     const texto = typeof j.texto === "string" ? j.texto : "";
-    return { resumo: resumoDasAnotacoes(texto) };
+    return { resumo: observacaoDoEncontro(texto, mentorada) };
   } catch (e) {
     return { resumo: null, erro: (e as Error).message };
   }

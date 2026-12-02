@@ -226,20 +226,20 @@ async function onboardingsEResumos(
 async function lancarResumo(
   c: { id: string; m: DaLista; data: string; tipo: string; documento: string; ev: EventoAgenda }, leitor: Leitor, agenda: string,
 ) {
-  const { resumo, erro } = await resumoDoDocumento(leitor, c.documento);
+  const { resumo, erro } = await resumoDoDocumento(leitor, c.documento, c.m.nome);
   if (!resumo) {
     await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: erro ? "erro" : "sem_resumo", detalhe: erro ?? "documento sem a parte Resumo" } });
     return;
   }
   const oque = c.tipo === "onboarding" ? "Onboarding" : "Encontro individual";
   const dia = c.data.split("-").reverse().join("/");
-  await prisma.observacao.create({
+  const obs = await prisma.observacao.create({
     data: {
       mentoradaId: c.m.id, data: new Date(c.data), autor: `Anotações do Gemini (agenda de ${agenda})`,
-      texto: `${oque} em ${dia} · ${c.ev.titulo}\n\n${resumo}`,
+      texto: `${oque} em ${dia}: o que ela trouxe\n\n${resumo}`,
     },
   });
-  await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "lancado", detalhe: null } });
+  await prisma.resumoEncontro.update({ where: { id: c.id }, data: { situacao: "lancado", detalhe: null, observacaoId: obs.id } });
   await registrarAtividade({ id: null, nome: `Agenda (${agenda})` }, {
     acao: "criou", entidade: "observacao", mentoradaId: c.m.id,
     resumo: `Resumo do ${oque.toLowerCase()} de ${c.m.nome} (${dia}) lançado nas observações, das Anotações do Gemini`,

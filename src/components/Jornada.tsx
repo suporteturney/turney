@@ -285,7 +285,7 @@ export default function Jornada({
                   <span className={j.tTitle}>{e.titulo}</span>
                   <span className={j.tDate}>{fmt(e.data)}</span>
                 </div>
-                {e.texto && <div className={j.tText}>{e.texto}</div>}
+                {e.texto && <TextoLongo texto={e.texto} />}
                 {(e.meta || (e.acompId && onToggleMarco)) && (
                   <div className={j.tMeta}>
                     {e.meta && <span>{e.meta}</span>}
@@ -308,5 +308,21 @@ export default function Jornada({
         </ol>
       )}
     </div>
+  );
+}
+
+// Texto do card: mostra as primeiras linhas e, se for longo, um botão para abrir tudo.
+function TextoLongo({ texto }: { texto: string }) {
+  const [aberto, setAberto] = useState(false);
+  const longo = texto.length > 260 || texto.split("\n").length > 4;
+  return (
+    <>
+      <div className={`${j.tText} ${aberto ? j.tTextAberto : ""}`}>{texto}</div>
+      {longo && (
+        <button type="button" className={j.tMais} onClick={() => setAberto(v => !v)} aria-expanded={aberto}>
+          {aberto ? "Ver menos" : "Ver tudo"}
+        </button>
+      )}
+    </>
   );
 }

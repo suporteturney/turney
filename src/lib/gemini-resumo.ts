@@ -31,6 +31,119 @@ export function resumoDasAnotacoes(texto: string, limite = 6000): string | null 
   return r.length > limite ? `${r.slice(0, limite).trimEnd()}…` : r;
 }
 
+// ---------- O que a mentorada trouxe (para as observações) ----------
+// Em "Detalhes", o Gemini separa a conversa em tópicos ("Título: texto (00:01:45). Outra frase…").
+// Ficam só as frases em que a mentorada conta algo dela (área, objetivo, salário, países, idiomas, rotina…);
+// explicações da equipe sobre o programa, roadmap, ferramentas e agendamento ficam de fora.
+
+const ASSUNTOS: { k: string; rotulo: string; re: RegExp }[] = [
+  { k: "salario", rotulo: "Salário", re: /salar|remunera|pretens|\bpiso\b|moeda forte|€|\beuros?\b|d[oó]lar|us\$|r\$|\breais\b|\b\d+(?:[.,]\d+)?\s?(?:mil|k)\b/ },
+  { k: "local", rotulo: "Onde mora e países", re: /\bresid|\bmora\b|\bmorar\b|mudar|mudan[cç]a|imigr|\bvisto\b|cidadania|passaporte|europa|\bpa[ií]s(es)?\b|portugal|espanha|alemanha|irlanda|holanda|pa[ií]ses baixos|canad[aá]|estados unidos|\beua\b|reino unido|inglaterra|fran[cç]a|it[aá]lia|su[ií][cç]a|dinamarca|su[eé]cia|noruega|b[eé]lgica|luxemburgo|austr[aá]lia|nova zel[aâ]ndia|dubai|emirados|jap[aã]o|[aá]ustria|finl[aâ]ndia|pol[oô]nia|malta|chile|argentina|m[eé]xico|lisboa|madri|barcelona|berlim|dublin|londres|amsterd/ },
+  { k: "modelo", rotulo: "Modelo de trabalho", re: /remot|home office|h[ií]brid|presencial|escrit[oó]rio|freela|aut[oô]nom|clt|pj\b/ },
+  { k: "area", rotulo: "Área e objetivo", re: /transi[cç]|\b[aá]rea\b|cargo|vaga|posi[cç][aã]o|carreira|objetivo|desej|\bmeta\b|gradua|forma[cç][aã]o|experi[eê]ncia|atua(ção|l|ou|va)?\b|trabalh(a|ou|ava)\b|empresa|setor|segmento/ },
+  { k: "idioma", rotulo: "Idiomas", re: /ingl[eê]s|espanhol|alem[aã]o|franc[eê]s|italiano|flu[eê]n|idioma|\b[abc][12]\b/ },
+  { k: "candidaturas", rotulo: "Candidaturas e entrevistas", re: /candidat|entrevist|processo seletivo|aplica[cç]|aplicou|recrutador|linkedin|curr[ií]culo/ },
+  { k: "atencao", rotulo: "Rotina e pontos de atenção", re: /filh|fam[ií]lia|c[oô]njuge|marido|esposa|rede de apoio|rotina|disponib|horas por|tempo|esgot|burnout|ansied|medo|insegur|dificuldade|sa[uú]de|gestante|gr[aá]vida|motiva/ },
+];
+
+// Tópicos que são a equipe explicando o programa (não são informação da mentorada).
+const TOPICO_DO_PROGRAMA = /roadmap|etapas d[aoe]|jornada|recursos|ferramentas|agendamento|agenda(r|mento)? d|comparativo|n[ií]veis|programas|diferencia[cç][aã]o|estrutura d|plataforma|conclus[aã]o|apresenta[cç][aã]o d[aoe] (mentoria|turney|programa)|boas[- ]vindas|testes comportamentais|din[aâ]mica d|base estrat[eé]gica|plano de a[cç][aã]o|sess[aã]o estrat[eé]gica|encontro individual|revise as anota|qualidade de/;
+// Frases cujo sujeito é alguém da equipe ("Eduarda | Apoio ao aluno Turney explicou…").
+const FALA_DA_EQUIPE = /^[^.,;]{0,60}\|\s*(apoio|suporte|mentor|turney)/i;
+
+const limparFrase = (f: string) =>
+  f.replace(/\s*\(\d{1,2}:\d{2}(?::\d{2})?\)/g, "").replace(/\s+/g, " ").replace(/^[,;\s]+/, "").trim();
+
+function frases(paragrafo: string) {
+  // Separa nas marcas de tempo do Gemini e nos pontos finais.
+  return paragrafo
+    .replace(/\((\d{1,2}:\d{2}(?::\d{2})?)\)\.?/g, "($1).§")
+    .split(/§|(?<=[a-zà-ú)\]"”][.!?])\s+(?=\S)/)
+    .map(limparFrase)
+    .filter(f => f.length > 15);
+}
+
+function parte(texto: string, inicio: RegExp, fim: RegExp) {
+  const linhas = texto.replace(/\r/g, "").split("\n");
+  const i = linhas.findIndex(l => inicio.test(titulo(l)));
+  if (i < 0) return [] as string[];
+  const saida: string[] = [];
+  for (const l of linhas.slice(i + 1)) {
+    if (fim.test(titulo(l))) break;
+    if (l.trim()) saida.push(l.replace(/\*\*/g, "").replace(/^[-*•]\s*/, "").trim());
+  }
+  return saida;
+}
+
+export type Ponto = { rotulo: string; frases: string[] };
+const PRIORIDADE = ["salario", "idioma", "local", "modelo", "area", "candidaturas", "atencao"];
+
+// Pontos da mentorada, por assunto (até 2 frases por assunto), e os próximos passos.
+export function pontosDaMentorada(texto: string, mentorada?: string): { pontos: Ponto[]; proximos: string[] } {
+  const topicos = parte(texto, /^(detalhes|details)$/, /^(revise as anotacoes|como esta a qualidade|transcricao|transcript)/);
+  const porAssunto = new Map<string, string[]>();
+  const vistas = new Set<string>();
+  for (const tp of topicos) {
+    const dois = tp.indexOf(":");
+    const tit = dois > 0 && dois < 120 ? tp.slice(0, dois) : "";
+    const corpo = dois > 0 && dois < 120 ? tp.slice(dois + 1) : tp;
+    if (TOPICO_DO_PROGRAMA.test(sem(tit))) continue;
+    for (const f of frases(corpo)) {
+      if (FALA_DA_EQUIPE.test(f)) continue;
+      const n = sem(f);
+      if (vistas.has(n)) continue;
+      // Assunto com mais palavras na frase (empate: o mais específico, na ordem de PRIORIDADE).
+      let assunto: (typeof ASSUNTOS)[number] | null = null, melhor = 0;
+      for (const k of PRIORIDADE) {
+        const a = ASSUNTOS.find(x => x.k === k)!;
+        const n2 = (n.match(new RegExp(a.re.source, "g")) ?? []).length;
+        if (n2 > melhor) { melhor = n2; assunto = a; }
+      }
+      if (!assunto) continue;
+      const lista = porAssunto.get(assunto.k) ?? [];
+      if (lista.length >= 2) continue;
+      lista.push(f.length > 320 ? `${f.slice(0, 320).trimEnd()}…` : f);
+      porAssunto.set(assunto.k, lista);
+      vistas.add(n);
+    }
+  }
+  const ordem = ["area", "modelo", "local", "salario", "idioma", "candidaturas", "atencao"];
+  const pontos = ordem.filter(k => porAssunto.has(k)).map(k => ({ rotulo: ASSUNTOS.find(a => a.k === k)!.rotulo, frases: porAssunto.get(k)! }));
+  // Próximos passos só da mentorada ("[Fulana] Título: o que fazer"); os da equipe ficam de fora.
+  const proximos = parte(texto, /^(proximas etapas( sugeridas)?|suggested next steps|next steps)$/, /^(detalhes|details|transcricao|transcript|decisoes|decisions)$/)
+    .map(limparFrase)
+    .filter(l => {
+      const quem = l.match(/^\[([^\]]*)\]/)?.[1] ?? "";
+      if (/\||turney|apoio|suporte/i.test(quem)) return false;
+      if (!mentorada) return true;
+      // "[Fulana Silva]" é a mentorada quando nome e sobrenome do colchete estão no nome dela.
+      const nomes = sem(mentorada).split(/\s+/);
+      const q = sem(quem).split(/\s+/).filter(Boolean);
+      return q.length > 0 && q.every(p => nomes.includes(p));
+    })
+    .map(l => {
+      const sem = l.replace(/^\[[^\]]*\]\s*/, "");
+      const dois = sem.indexOf(":");
+      const desc = dois > 0 && dois < 80 ? sem.slice(dois + 1).trim() : sem;
+      return desc.length > 200 ? `${desc.slice(0, 200).trimEnd()}…` : desc;
+    })
+    .filter(Boolean).slice(0, 3);
+  return { pontos, proximos };
+}
+
+// Texto da observação: o que a mentorada trouxe, por assunto, e os próximos passos.
+export function observacaoDoEncontro(texto: string, mentorada?: string): string | null {
+  const { pontos, proximos } = pontosDaMentorada(texto, mentorada);
+  if (!pontos.length) {
+    // Sem tópicos da mentorada: fica só o começo do Resumo.
+    const r = resumoDasAnotacoes(texto, 600);
+    return r ? r.replace(/^RESUMO\n?/, "").trim() : null;
+  }
+  const blocos = pontos.map(p => `${p.rotulo}: ${p.frases.join(" ")}`);
+  if (proximos.length) blocos.push(`Próximos passos:\n${proximos.map(x => `• ${x}`).join("\n")}`);
+  return blocos.join("\n\n");
+}
+
 // Código do "leitor" que fica no Google da dona da agenda (Apps Script publicado como App da Web).
 // Ele só devolve o texto de documentos com "Gemini" no nome, e só para quem manda a chave certa.
 export function codigoDoLeitor(chave: string) {
